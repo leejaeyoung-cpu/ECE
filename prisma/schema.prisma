@@ -1,0 +1,387 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// 사용자 관련 테이블
+// ============================================
+
+enum UserRole {
+  STUDENT
+  PARENT
+  TEACHER
+  ADMIN
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String   // bcrypt hashed
+  name      String
+  role      UserRole
+  avatar    String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  student       Student?
+  parent        Parent?
+  teacher       Teacher?
+  announcements Announcement[]
+  inquiries     Inquiry[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model Student {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  studentNumber String   @unique // 학번
+  grade         String   // 학년 (중1, 중2, 중3, 고1, 고2, 고3)
+  phone         String?
+  address       String?
+  parentId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent          Parent?          @relation(fields: [parentId], references: [id])
+  enrollments     Enrollment[]
+  attendances     Attendance[]
+  grades          Grade[]
+  submissions     Submission[]
+  videoProgresses VideoProgress[]
+
+  @@index([studentNumber])
+  @@index([grade])
+  @@index([parentId])
+  @@map("students")
+}
+
+model Parent {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  phone     String
+  relation  String   // 관계 (부, 모, 기타)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  children Student[]
+
+  @@map("parents")
+}
+
+model Teacher {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  subject   String   // 담당 과목
+  phone     String?
+  bio       String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courses Course[]
+
+  @@index([subject])
+  @@map("teachers")
+}
+
+// ============================================
+// 강의 관련 테이블
+// ============================================
+
+enum CourseStatus {
+  PLANNED      // 개설 예정
+  OPEN         // 수강 신청 중
+  IN_PROGRESS  // 진행 중
+  COMPLETED    // 종료
+  CANCELLED    // 취소
+}
+
+model Course {
+  id           String       @id @default(cuid())
+  title        String
+  description  String?      @db.Text
+  teacherId    String
+  subject      String       // 과목 (수학, 영어, 국어 등)
+  grade        String       // 대상 학년
+  capacity     Int          @default(20) // 정원
+  startDate    DateTime
+  endDate      DateTime
+  schedule     String?      // 수업 시간 (JSON)
+  status       CourseStatus @default(PLANNED)
+  thumbnailUrl String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // Relations
+  teacher       Teacher        @relation(fields: [teacherId], references: [id])
+  enrollments   Enrollment[]
+  videos        Video[]
+  assignments   Assignment[]
+  exams         Exam[]
+  attendances   Attendance[]
+  announcements Announcement[]
+
+  @@index([teacherId])
+  @@index([subject])
+  @@index([grade])
+  @@index([status])
+  @@map("courses")
+}
+
+enum EnrollmentStatus {
+  PENDING   // 대기
+  APPROVED  // 승인
+  REJECTED  // 거부
+  CANCELLED // 취소
+}
+
+model Enrollment {
+  id          String           @id @default(cuid())
+  studentId   String
+  courseId    String
+  status      EnrollmentStatus @default(PENDING)
+  enrolledAt  DateTime         @default(now())
+  approvedAt  DateTime?
+  cancelledAt DateTime?
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, courseId])
+  @@index([studentId])
+  @@index([courseId])
+  @@index([status])
+  @@map("enrollments")
+}
+
+// ============================================
+// 동영상 강의 관련 테이블
+// ============================================
+
+model Video {
+  id           String   @id @default(cuid())
+  courseId     String
+  title        String
+  description  String?  @db.Text
+  url          String   // YouTube URL or S3 URL
+  duration     Int      // 영상 길이 (초)
+  order        Int      // 순서
+  thumbnailUrl String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  course     Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progresses VideoProgress[]
+
+  @@index([courseId])
+  @@index([order])
+  @@map("videos")
+}
+
+model VideoProgress {
+  id             String   @id @default(cuid())
+  studentId      String
+  videoId        String
+  watchedSeconds Int      @default(0) // 시청한 시간 (초)
+  completed      Boolean  @default(false)
+  lastWatchedAt  DateTime @updatedAt
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  video   Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, videoId])
+  @@index([studentId])
+  @@index([videoId])
+  @@map("video_progresses")
+}
+
+// ============================================
+// 과제 관련 테이블
+// ============================================
+
+model Assignment {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?  @db.Text
+  dueDate     DateTime
+  maxScore    Int      @default(100)
+  fileUrl     String?  // 과제 파일 (PDF 등)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@index([courseId])
+  @@index([dueDate])
+  @@map("assignments")
+}
+
+model Submission {
+  id           String    @id @default(cuid())
+  assignmentId String
+  studentId    String
+  content      String?   @db.Text
+  fileUrl      String?   // 제출 파일 URL
+  score        Int?
+  feedback     String?   @db.Text
+  submittedAt  DateTime  @default(now())
+  gradedAt     DateTime?
+
+  // Relations
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId])
+  @@index([assignmentId])
+  @@index([studentId])
+  @@map("submissions")
+}
+
+// ============================================
+// 출결 관련 테이블
+// ============================================
+
+enum AttendanceStatus {
+  PRESENT // 출석
+  ABSENT  // 결석
+  LATE    // 지각
+  EXCUSED // 공결
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  studentId String
+  courseId  String
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+  note      String?          @db.Text
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, courseId, date])
+  @@index([studentId])
+  @@index([courseId])
+  @@index([date])
+  @@map("attendances")
+}
+
+// ============================================
+// 성적 관련 테이블
+// ============================================
+
+model Exam {
+  id        String   @id @default(cuid())
+  courseId  String
+  title     String
+  examDate  DateTime @db.Date
+  maxScore  Int      @default(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  course Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  grades Grade[]
+
+  @@index([courseId])
+  @@index([examDate])
+  @@map("exams")
+}
+
+model Grade {
+  id        String   @id @default(cuid())
+  examId    String
+  studentId String
+  score     Int
+  rank      Int?     // 등수
+  feedback  String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, studentId])
+  @@index([examId])
+  @@index([studentId])
+  @@map("grades")
+}
+
+// ============================================
+// 게시판 관련 테이블
+// ============================================
+
+model Announcement {
+  id        String   @id @default(cuid())
+  courseId  String?  // null이면 전체 공지
+  authorId  String
+  title     String
+  content   String   @db.Text
+  isPinned  Boolean  @default(false)
+  viewCount Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  course Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  author User    @relation(fields: [authorId], references: [id])
+
+  @@index([courseId])
+  @@index([authorId])
+  @@index([isPinned])
+  @@index([createdAt])
+  @@map("announcements")
+}
+
+enum InquiryStatus {
+  PENDING  // 대기
+  ANSWERED // 답변 완료
+  CLOSED   // 종료
+}
+
+model Inquiry {
+  id         String        @id @default(cuid())
+  userId     String
+  title      String
+  content    String        @db.Text
+  answer     String?       @db.Text
+  status     InquiryStatus @default(PENDING)
+  answeredAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("inquiries")
+}
